@@ -5,6 +5,8 @@ Splunk A의 인덱스를 기간과 sourcetype으로 골라 B로 옮깁니다. `d
     A 검색 헤드(8089) → 이 컴퓨터 → B의 HEC(8088)
                                    ↘ B 검색 헤드(8089)에서 건수·중복 확인
 
+![보낼 내용을 검색 결과처럼 미리 보는 화면](docs/preview.png)
+
 ## B 준비
 1. 대상 인덱스와 시험용 인덱스를 만듭니다.
 2. HEC를 켜고 토큰을 만듭니다. 토큰의 허용 인덱스에 위 두 인덱스를 넣습니다.
@@ -17,10 +19,10 @@ Splunk A의 인덱스를 기간과 sourcetype으로 골라 B로 옮깁니다. `d
 
 ## 실행
 
-실행 파일 하나면 됩니다. 따로 설치할 것은 없습니다. 파일은 이 저장소 GitHub의 Actions에서 `build`의 최근 실행 결과에서 받습니다.
+실행 파일 하나면 됩니다. 따로 설치할 것은 없습니다. [Releases](https://github.com/hyunhonoh/splunk-replicator/releases)에서 받습니다.
 
-- **윈도우**: `splunk-replicator.exe`를 두 번 누릅니다. 서명이 없어 "Windows의 PC 보호" 창이 뜨면 `추가 정보 > 실행`을 누릅니다.
-- **리눅스·WSL**: `chmod +x splunk-replicator && ./splunk-replicator`
+- **윈도우**: `splunk-replicator-windows-x64.exe`를 두 번 누릅니다. 서명이 없어 "Windows의 PC 보호" 창이 뜨면 `추가 정보 > 실행`을 누릅니다.
+- **리눅스·WSL**: `chmod +x splunk-replicator-linux-x64 && ./splunk-replicator-linux-x64`
 
 브라우저에서 http://127.0.0.1:8765 이 열립니다. 검은 창(터미널)을 닫거나 Ctrl+C를 누르면 끝납니다.
 작업 기록은 실행 파일 옆 `data` 폴더에 남습니다. `--port 번호`, `--data 폴더`, `--no-open`(브라우저 열지 않음)을 쓸 수 있습니다.
@@ -34,6 +36,8 @@ Splunk A의 인덱스를 기간과 sourcetype으로 골라 B로 옮깁니다. `d
 윈도우에서는 되는데 WSL에서만 안 되면(회사 VPN에서 흔함) 윈도우용 exe를 쓰세요.
 
 ### 연결 입력 예
+![연결 화면](docs/connect.png)
+
 | 칸 | 예 |
 |---|---|
 | A 관리 주소 | `https://10.10.1.20:8089` — 검색 헤드의 관리 포트. 브라우저로 여는 8000이 아닙니다 |
@@ -47,7 +51,9 @@ Splunk A의 인덱스를 기간과 sourcetype으로 골라 B로 옮깁니다. `d
 1. **조사** — A 인덱스 이름과 기간을 넣습니다. 기본은 그 기간의 **모든 sourcetype**이고, 골라서 일부만 보낼 수도 있습니다.
 2. **보낼 내용 확인** — 고른 이벤트를 검색 결과처럼 보여 줍니다. A에서 읽기만 합니다.
 3. **옵션**, **표본 보내 보기** — B 시험 인덱스에 몇 건을 실제로 넣어 A와 비교합니다.
+   ![표본 비교 화면](docs/sample.png)
 4. **작업 만들기 → 복제 시작**
+   ![진행 화면](docs/progress.png)
 
 도구를 껐다 켜면 다시 연결한 뒤 `이어하기`를 누릅니다.
 조사 결과에 나오는 인덱서 대수가 실제와 같은지 확인하세요. 인덱서가 꺼져 있으면 Splunk가 경고 없이 일부만 돌려줄 때가 있습니다.
