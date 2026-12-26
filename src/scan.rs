@@ -1,7 +1,6 @@
 //! 복제 대상 조사: sourcetype, 인덱싱된 필드, B 상태, 이벤트 변환.
 use crate::splunk::{check_index, q, Splunk};
 use crate::{fail, Fail, Opt, Res, Row};
-use chrono::{Datelike, TimeZone, Timelike};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -196,17 +195,17 @@ pub fn export_spl(index: &str, e: i64, l: i64, plan: &Plan, cutoff: i64, tail: &
     Ok(format!("search {}{tail} | eval rep_t=_time | fields {}", filter(index, e, l, &sts, Some(cutoff))?, f.join(", ")))
 }
 
-pub fn zone(name: &str) -> Res<chrono_tz::Tz> {
-    name.parse().map_err(|_| Fail::Splunk(format!("시간대가 올바르지 않습니다: {name}")))
+pub fn zone(name: &str) -> Res<jiff::tz::TimeZone> {
+    jiff::tz::TimeZone::get(name).map_err(|_| Fail::Splunk(format!("시간대가 올바르지 않습니다: {name}")))
 }
 
 fn date_fields(t: f64, tz: &str) -> Res<Vec<(&'static str, String)>> {
-    let Some(d) = zone(tz)?.timestamp_opt(t.floor() as i64, 0).single() else { return fail("이벤트 시각이 올바르지 않습니다") };
-    const M: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-    const W: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+    let Ok(d) = jiff::Timestamp::from_second(t.floor() as i64) else { return fail("이벤트 시각이 올바르지 않습니다") };
+    let d = d.to_zoned(zone(tz)?);
+    let f = |s: &str| d.strftime(s).to_string();
     Ok(vec![("date_hour", d.hour().to_string()), ("date_mday", d.day().to_string()), ("date_minute", d.minute().to_string()),
         ("date_second", d.second().to_string()), ("date_year", d.year().to_string()), ("date_zone", "local".into()),
-        ("date_month", M[d.month0() as usize].into()), ("date_wday", W[d.weekday().num_days_from_monday() as usize].into())])
+        ("date_month", f("%B").to_lowercase()), ("date_wday", f("%A").to_lowercase())])
 }
 
 /// 원본 이벤트의 위치(버킷+오프셋)로 만든 고유값. 다시 읽어도 같다.

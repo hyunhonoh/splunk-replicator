@@ -82,7 +82,7 @@ impl Store {
     pub fn rows(&self, sql: &str, p: impl Params) -> Res<Vec<Row>> {
         let db = lock(&self.db);
         let mut st = db.prepare_cached(sql)?;
-        let names: Vec<String> = st.column_names().iter().map(|s| s.to_string()).collect();
+        let names: Vec<String> = st.column_names().map(String::from).collect();
         let r = st.query_map(p, |r| {
             let mut m = Row::new();
             for (i, n) in names.iter().enumerate() {
@@ -781,7 +781,7 @@ fn offset(x: &mut Slice, have: i64) -> Res<i64> {
 }
 
 fn today() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+    jiff::Zoned::now().strftime("%Y-%m-%d").to_string()
 }
 
 /// 문제 구간을 다음 실행에서 다시 처리하게 한다.

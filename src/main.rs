@@ -291,7 +291,7 @@ impl App {
             let who = if gone.is_empty() { String::new() } else { format!(", 빠진 인덱서 {}", gone.join(", ")) };
             return fail(format!("조사 때와 상태가 다릅니다(조사 {was}건, 지금 {is}건{who}). 인덱서가 모두 켜져 있는지 확인하고 다시 조사하세요"));
         }
-        let id = format!("{}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), random_hex(2));
+        let id = format!("{}-{}", jiff::Zoned::now().strftime("%Y%m%d-%H%M%S"), random_hex(2));
         let spec = Spec { index: s.index, dest: s.dest, e: s.e, l: s.l, cutoff: s.cutoff, sourcetypes: sts, options: opt, conn: c.key.clone(), servers_b: s.b };
         self.store.create(&id, &spec, &plan, &sl)?;
         Ok(json!({"id": id, "slices": sl.len()}))

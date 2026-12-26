@@ -32,7 +32,9 @@ Splunk A의 인덱스를 기간으로 골라 B로 옮기는 로컬 웹 도구. R
 
 ## 현재 상태 (2026-12-26)
 - 0.2.0. Python 1차판(커밋 4ab5403)을 Rust로 옮김. API, `jobs.db` 형식, `rep_id`가 같아 1차판 작업 기록을 이어서 쓸 수 있다.
-- STATUS
+- Docker 클러스터 2개(매니저 1, 인덱서 2, 검색 헤드 1씩) 9.4.18과 10.4.6에서 `tests/cluster/test.py` 모든 단계,
+  단일 Splunk 10.4.3에서 `tests/e2e.py` 통과(`no-receiver`는 1차판에서만 확인). 두 판의 조사·미리 보기 응답도 비교해 같음을 확인.
+- 실행 확인: macOS, 리눅스 컨테이너(실제 Splunk로 전송), 윈도우와 Ubuntu(GitHub Actions에서 흉내 서버로).
 - 아직 시험하지 않음: 100만 건 이상, 9.4.6(9.4.18로 대신함), 윈도우에서 실제 Splunk로 전송.
 - TLS는 rustls라 1.2(ECDHE + GCM/ChaCha20)와 1.3만 된다. 옛 암호만 켠 서버에는 접속되지 않는다.
 - 배포 서명 없음(윈도우 SmartScreen 경고가 뜬다).
