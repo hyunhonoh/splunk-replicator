@@ -474,7 +474,10 @@ impl Runner {
                 return fail("보낸 기록 파일이 없고 추적 필드도 없어 이어 보낼 수 없습니다");
             }
             self.state(x.n, "reading", "")?;
-            self.read(&mut x, &path)?;
+            if let Err(e) = self.read(&mut x, &path) {
+                let _ = fs::remove_file(&path); // 반쯤 쓴 파일을 다음에 완전한 것으로 믿지 않게 한다
+                return Err(e);
+            }
             if !fresh {
                 x.state = "unsure".into();
             }
