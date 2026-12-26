@@ -1,0 +1,38 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: splunk-replicator.exe, name: splunk-replicator-windows-x64 }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, exe: splunk-replicator, name: splunk-replicator-linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: 1
+      REP_SERVER: target/${{ matrix.target }}/release/${{ matrix.exe }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo test --release --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      # Splunk 없이 흉내 서버로 조사 → 시험 전송 → 복제 → 강제 종료 → 이어하기까지 실행해 본다
+      - run: python tests/fake.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.REP_SERVER }}
+          if-no-files-found: error

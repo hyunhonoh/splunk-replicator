@@ -3,24 +3,20 @@ python3 tests/e2e.py <단계> <관리주소> <HEC주소> <HEC토큰>
 """
 import http.client
 import http.server
-import json
-import os
 import sys
-import tempfile
 import threading
 import time
 import urllib.parse
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import engine
-import server
+from client import App
+from splunk import SplunkError
 
 STEP, MGMT, HEC, TOKEN = sys.argv[1:5]
 E0, L0 = 1790000000, 1799999999
 
 
 def app(hec=HEC, folder=None):
-    a = server.App(folder or tempfile.mkdtemp())
+    a = App(folder)
     side = {"url": MGMT, "verify": False}
     r = a.connect({"a": side, "b": {**side, "hec_url": hec, "hec_token": TOKEN}})
     assert all(v["ok"] for v in r.values()), r
@@ -109,22 +105,35 @@ elif STEP in ("flaky", "flaky-notrack"):
     if track:
         assert j["status"] == "done", j["status"]
         assert run(a, jid, "recheck")["status"] == "done"
-    print("   B 실제:", a.conn.b.rows("search index=%s | stats count dc(_raw) as uniq" % dest))
-elif STEP == "kill":  # 실행 중 강제 종료 → 다른 프로세스에서 이어하기
-    folder = sys.argv[5]
-    a = app(folder=folder)
-    old = a.state({})["jobs"]
-    if old:
-        print("   종료 직후:", old[0]["status"], old[0]["note"], old[0]["handled"])
-        j = run(a, old[0]["id"])
-        assert j["status"] == "done", j["status"]
-        print("   B 실제:", a.conn.b.rows("search index=d_event host=bulk | stats count dc(_raw) as uniq"))
-    else:
-        _, _, jid = make(a, "d_raw", "d_event", ["t_log"], max_events=20000, mb_per_sec=6)
-        a.start({"id": jid})
-        time.sleep(4)
-        print("   강제 종료", flush=True)
-        os._exit(9)
+    print("   B 실제:", a.b.rows("search index=%s | stats count dc(_raw) as uniq" % dest))
+elif STEP == "kill":  # 실행 중 강제 종료 → 다시 띄워 이어하기
+    a = app()
+    _, _, jid = make(a, "d_raw", "d_event", ["t_log"], max_events=20000, mb_per_sec=6)
+    a.start({"id": jid})
+    time.sleep(4)
+    a.crash()
+    a = app(folder=a.folder)
+    j = a.state()["jobs"][0]
+    print("   종료 직후:", j["status"], j["note"], j["handled"])
+    assert j["status"] == "paused" and 0 < j["handled"] < j["expected"]
+    assert run(a, jid)["status"] == "done"
+    print("   B 실제:", a.b.rows("search index=d_event host=bulk | stats count dc(_raw) as uniq"))
+elif STEP == "web":  # 다른 사이트나 토큰 없는 요청은 거절한다
+    a = app()
+    assert a.http("POST", "/api/state", "{}")[0] == 403
+    assert a.http("POST", "/api/state", "{}", X_Token="x" * 48)[0] == 403
+    assert a.http("GET", "/", Host="evil.example")[0] == 403
+    assert a.http("POST", "/api/state", "{}", X_Token=a.token, Host="evil.example")[0] == 403
+    assert a.http("POST", "/api/nope", "{}", X_Token=a.token)[0] == 404
+    assert a.http("POST", "/api/scan", "{bad", X_Token=a.token)[0] == 400
+    assert a.http("POST", "/api/scan", "{}", X_Token=a.token)[0] == 400
+    assert a.http("GET", "/../Cargo.toml")[0] == 404
+    for bad in ("x | delete", 'x" OR index="*', "", "*"):
+        try:
+            a.scan({"index": bad, "dest": "m_dst", "e": E0, "l": L0})
+            raise SystemExit("막지 못함: " + bad)
+        except SplunkError as e:
+            assert "인덱스 이름" in str(e), e
 elif STEP == "options":  # date_* 만들기, 수신 앱을 끄면 차이가 보이는지
     a = app()
     r = a.scan({"index": "src2", "dest": "m_dst", "e": E0, "l": L0})
@@ -140,7 +149,7 @@ elif STEP == "no-receiver":  # 수신 앱이 없으면 작업을 만들 수 없�
     try:
         make(a, "src", "m_dst")
         raise SystemExit("막지 못함")
-    except server.SplunkError as e:
+    except SplunkError as e:
         print("  ", e)
         assert "미리보기" in str(e)
 print("통과", STEP)

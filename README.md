@@ -17,17 +17,21 @@ Splunk A의 인덱스를 기간과 sourcetype으로 골라 B로 옮깁니다. `d
 
 ## 실행
 
-    python3 server.py
+실행 파일 하나면 됩니다. 따로 설치할 것은 없습니다. 파일은 이 저장소 GitHub의 Actions에서 `build`의 최근 실행 결과에서 받습니다.
 
-브라우저에서 http://127.0.0.1:8765 이 열립니다. Python 3.9 이상이면 되고 따로 설치할 것은 없습니다.
+- **윈도우**: `splunk-replicator.exe`를 두 번 누릅니다. 서명이 없어 "Windows의 PC 보호" 창이 뜨면 `추가 정보 > 실행`을 누릅니다.
+- **리눅스·WSL**: `chmod +x splunk-replicator && ./splunk-replicator`
 
-**윈도우에서는 WSL(Ubuntu)을 권합니다.** WSL 안에서 `python3 server.py --no-open`을 실행하고 윈도우 브라우저로 http://localhost:8765 를 엽니다.
-WSL에서 A와 B에 접속되는지 먼저 확인하세요(회사 VPN을 쓰면 WSL에서만 막히는 경우가 있습니다):
+브라우저에서 http://127.0.0.1:8765 이 열립니다. 검은 창(터미널)을 닫거나 Ctrl+C를 누르면 끝납니다.
+작업 기록은 실행 파일 옆 `data` 폴더에 남습니다. `--port 번호`, `--data 폴더`, `--no-open`(브라우저 열지 않음)을 쓸 수 있습니다.
+
+접속이 안 되면 같은 컴퓨터에서 확인합니다:
 
     curl -k https://A검색헤드:8089/services/server/info
     curl -k https://B-HEC:8088/services/collector/health
 
 첫 명령은 로그인하라는 응답(401)이나 서버 정보가, 두 번째는 `HEC is healthy`가 나오면 됩니다.
+윈도우에서는 되는데 WSL에서만 안 되면(회사 VPN에서 흔함) 윈도우용 exe를 쓰세요.
 
 ### 연결 입력 예
 | 칸 | 예 |
@@ -64,6 +68,12 @@ B에서 중복 직접 확인: `| tstats count where index=대상 by rep_id | whe
 - 메트릭 인덱스는 지원하지 않습니다.
 - `data/`에 전송 중인 원본 이벤트가 잠시 저장되고, B에서 확인되면 지워집니다.
 
+## 직접 빌드
+    cargo build --release        # target/release/splunk-replicator
+
 ## 시험
-`tests/cluster/`는 Docker로 클러스터 2개(매니저 1, 인덱서 2, 검색 헤드 1씩)를 띄워 시험합니다. `up.sh`와 `test.py` 맨 위를 보세요.
-`tests/e2e.py`는 이름이 정해진 시험용 인덱스와 데이터가 있는 Splunk가 필요합니다. 운영 서버에서 실행하지 마세요.
+- `cargo test`, `python3 tests/fake.py` — Splunk 없이 프로그램 흐름만 확인합니다. GitHub Actions가 윈도우와 리눅스에서 실행합니다.
+- `tests/cluster/` — Docker로 클러스터 2개(매니저 1, 인덱서 2, 검색 헤드 1씩)를 띄웁니다. `up.sh`와 `test.py` 맨 위를 보세요.
+- `tests/e2e.py` — 이름이 정해진 시험용 인덱스와 데이터가 있는 Splunk가 필요합니다. 운영 서버에서 실행하지 마세요.
+
+시험에는 Python 3.9 이상이 필요합니다. 다른 실행 파일을 시험하려면 `REP_SERVER`에 경로를 넣습니다.

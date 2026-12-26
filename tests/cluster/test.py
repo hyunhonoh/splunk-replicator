@@ -6,16 +6,13 @@ import os
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-import engine
-import scan
-import server
+sys.path.insert(0, os.path.dirname(HERE))
+from client import App, servers
 from splunk import Splunk, SplunkError, _connect
 
 ENV = dict(l.strip().split("=", 1) for l in open(os.path.join(HERE, ".env")))
@@ -73,7 +70,7 @@ def balancer():
 
 
 def app(a=ADMIN, b=ADMIN, hec=",".join(HECS), token=ENV["HEC_TOKEN"]):
-    x = server.App(tempfile.mkdtemp())
+    x = App()
     r = x.connect({"a": {"url": A, "verify": False, **a}, "b": {"url": B, "verify": False, **b, "hec_url": hec, "hec_token": token}})
     print("  연결", r)
     assert all(v["ok"] for v in r.values())
@@ -178,7 +175,7 @@ elif step in ("kill-b", "kill-a"):
         if x.job({"id": jid})["status"] == "done":
             break
         for _ in range(60):  # 꺼졌던 인덱서가 양쪽 검색에 돌아올 때까지
-            if len(scan.servers(x.conn.a, "rep_main")) == len(scan.servers(x.conn.b, "rep_main")) == 2:
+            if len(servers(x.a, "rep_main")) == len(servers(x.b, "rep_main")) == 2:
                 break
             time.sleep(4)
         x.retry({"id": jid})

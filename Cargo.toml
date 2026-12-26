@@ -1,0 +1,27 @@
+[package]
+name = "splunk-replicator"
+version = "0.2.0"
+edition = "2021"
+description = "Splunk 인덱스를 기간으로 골라 다른 Splunk로 옮기는 로컬 웹 도구"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+ctrlc = { version = "3", features = ["termination"] }
+flate2 = "1"
+getrandom = "0.3"
+indexmap = { version = "2", features = ["serde"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

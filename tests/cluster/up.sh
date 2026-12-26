@@ -5,5 +5,5 @@ set -e; cd "$(dirname "$0")"
 u() { python3 -c 'import uuid;print(uuid.uuid4())'; }
 printf 'SPLUNK_VER=%s\nADMIN_PW=%s\nCLUSTER_KEY=%s\nHEC_TOKEN=%s\nACK_TOKEN=%s\n' "$1" "Aa1-$(u)" "$(u)" "$(u)" "$(u)" > .env; chmod 600 .env
 rm -rf receiver; mkdir receiver
-python3 -c "import sys;sys.path.insert(0,'../..');import receiver;sys.stdout.buffer.write(receiver.build())" | tar xz -C receiver
+../../target/release/splunk-replicator --receiver - | tar xz -C receiver
 docker --context "${CTX:-colima-splrep}" compose -p splrep up -d
