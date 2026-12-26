@@ -1,0 +1,16 @@
+x-n: &n
+  image: splunk/splunk:${SPLUNK_VER}
+  platform: linux/amd64
+  user: splunk
+  entrypoint: ["bash", "/cluster/node.sh"]
+  volumes: ["./:/cluster:ro"]
+  stop_grace_period: 60s
+services:
+  a-cm: &a { <<: *n, hostname: a-cm, environment: &ea { ROLE: cm, SPLUNK_VER: "${SPLUNK_VER}", ADMIN_PW: "${ADMIN_PW}", CLUSTER_KEY: "${CLUSTER_KEY}", HEC_TOKEN: "${HEC_TOKEN}", ACK_TOKEN: "${ACK_TOKEN}" } }
+  a-idx1: { <<: *n, hostname: a-idx1, environment: { <<: *ea, ROLE: idx } }
+  a-idx2: { <<: *n, hostname: a-idx2, environment: { <<: *ea, ROLE: idx } }
+  a-sh: { <<: *n, hostname: a-sh, environment: { <<: *ea, ROLE: sh }, ports: ["127.0.0.1:28089:8089"] }
+  b-cm: { <<: *n, hostname: b-cm, environment: *ea }
+  b-idx1: { <<: *n, hostname: b-idx1, environment: { <<: *ea, ROLE: idx }, ports: ["127.0.0.1:28188:8088"] }
+  b-idx2: { <<: *n, hostname: b-idx2, environment: { <<: *ea, ROLE: idx }, ports: ["127.0.0.1:28288:8088"] }
+  b-sh: { <<: *n, hostname: b-sh, environment: { <<: *ea, ROLE: sh }, ports: ["127.0.0.1:28090:8089"] }
