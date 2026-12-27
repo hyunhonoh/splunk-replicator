@@ -3,6 +3,7 @@ python3 tests/e2e.py <단계> <관리주소> <HEC주소> <HEC토큰>
 """
 import http.client
 import http.server
+import json
 import sys
 import threading
 import time
@@ -23,8 +24,8 @@ def app(hec=HEC, folder=None):
     return a
 
 
-def make(a, index, dest, sts=None, e=E0, l=L0, **opt):
-    r = a.scan({"index": index, "dest": dest, "e": e, "l": l})
+def make(a, index, dest, sts=None, e=E0, l=L0, by="time", **opt):
+    r = a.scan({"index": index, "dest": dest, "e": e, "l": l, "by": by})
     opt = {"settle": 4, "verify_timeout": 60, **opt}
     d = {"scan": r["scan"], "sourcetypes": sts or [s["sourcetype"] for s in r["sourcetypes"]], "options": opt,
          "test": "m_test", "accept_existing": True, "accept_diff": True}
@@ -144,6 +145,43 @@ elif STEP == "options":  # date_* 만들기, 수신 앱을 끄면 차이가 보�
     p = a.preview({"scan": r["scan"], "sourcetypes": ["t_sed"], "options": {"receiver": False}, "test": "m_test"})
     print("  ", p["results"])
     assert "_raw" in p["results"][0]["diffs"]
+elif STEP == "indextime":  # 색인 시각 기준: _time이 여러 해 전이나 미래여도 그 기간에 들어온 것만 옮긴다
+    # m_src에 두 번 나눠 넣는다. HEC 토큰이 m_src를 허용해야 한다
+    tag, now = "it%d" % time.time(), int(time.time())
+
+    def put(name, days):
+        body = "\n".join(json.dumps({"time": now - d * 86400 / 10, "index": "m_src", "sourcetype": "t_it", "host": "h", "source": tag,
+                                     "event": "%s %s %d" % (tag, name, i)}) for i, d in enumerate(days))
+        u = urllib.parse.urlsplit(HEC)
+        c = http.client.HTTPConnection(u.hostname, u.port)
+        c.request("POST", "/services/collector/event", body, {"Authorization": "Splunk " + TOKEN})
+        assert c.getresponse().status == 200
+        for _ in range(40):
+            r = a.a.rows('| tstats count min(_indextime) as x max(_indextime) as y where index=m_src source=%s' % tag)
+            if r and int(r[0]["count"]) >= want[name]:
+                return int(r[0]["y"]) + 1
+            time.sleep(1)
+        raise SystemExit("색인되지 않음")
+
+    a, want = app(), {"old": 300, "new": 638}
+    t0 = int(time.time())
+    t1 = put("old", range(300))
+    time.sleep(2)
+    t2 = put("new", [*range(300), *range(-20, 0), *range(3000, 30000, 1500)])
+    for e, l, n in ((t0, t1, 300), (t1, t2, 338), (t0, t2, 0)):  # 마지막은 모두 건너뛴다
+        r, p, jid = make(a, "m_src", "m_dst", ["t_it"], e, l, "index")
+        assert all(o["same"] == o["sent"] > 0 for o in p["results"]), p
+        k = a.peek({"scan": r["scan"], "sourcetypes": ["t_it"], "options": {}})
+        assert sum(c for _, c in k["timeline"]) == (n or 638) and all((t - k["timeline"][0][0]) % k["span"] == 0 for t, _ in k["timeline"]), (k["span"], k["timeline"])
+        j = run(a, jid)
+        assert j["status"] == "done" and sum(x["sent"] for x in j["slices"]) == n
+        assert run(a, jid, "recheck")["status"] == "done"
+        if n:
+            assert all(x["a"] == x["b"] for x in a.fields({"id": jid})["rows"])
+    k = "search index=%s source=" + tag + " latest=+10d | eval k=md5(_raw._time.host.sourcetype) | stats count dc(k) as uniq sum(eval(tonumber(substr(k,1,8),16))) as chk"
+    x, y = a.a.rows(k % "m_src"), a.b.rows(k % "m_dst")
+    print("   내용 대조", x == y, x, y)
+    assert x == y and x[0]["count"] == x[0]["uniq"] == "638"
 elif STEP == "no-receiver":  # 수신 앱이 없으면 작업을 만들 수 없어야 한다
     a = app()
     try:

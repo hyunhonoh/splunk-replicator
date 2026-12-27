@@ -113,7 +113,7 @@ struct Scan {
     dest: String,
     e: i64,
     l: i64,
-    cutoff: i64,
+    cut: scan::Cut,
     a: Vec<String>,
     b: Vec<String>,
     plan: Plan,
@@ -212,19 +212,23 @@ impl App {
     }
 
     fn scan(&self, d: &Value) -> Res<Value> {
-        let (c, e, l) = (self.need()?, secs(d, "e")?, secs(d, "l")?);
+        let (c, mut e, mut l) = (self.need()?, secs(d, "e")?, secs(d, "l")?);
         let (index, dest) = (st(d, "index")?, st(d, "dest")?);
         if e >= l {
             return fail("시작 시각이 끝 시각보다 빨라야 합니다");
         }
-        let cutoff = now() as i64;
-        let (items, warnings) = scan::scan(&c.a, index, e, l, cutoff)?;
+        let mut cut = scan::Cut { from: 0, to: now() as i64 };
+        if d["by"] == "index" { // 색인 시각으로 고르고, 그 이벤트들의 _time 범위를 찾아 구간을 나눈다
+            cut = scan::Cut { from: e.max(1), to: l.min(cut.to) };
+            (e, l) = scan::time_range(&c.a, index, cut)?.unwrap_or((e, l));
+        }
+        let (items, warnings) = scan::scan(&c.a, index, e, l, cut)?;
         let status = scan::dest_status(&c.b, dest, e, l, &[])?;
         let (a, b) = (scan::servers(&c.a, index)?, scan::servers(&c.b, dest)?);
         let id = random_hex(6);
-        let out = json!({"scan": id, "sourcetypes": items, "warnings": warnings, "dest": status, "servers": {"a": a, "b": b}});
+        let out = json!({"scan": id, "e": e, "l": l, "sourcetypes": items, "warnings": warnings, "dest": status, "servers": {"a": a, "b": b}});
         let plan = items.into_iter().map(|i| (i.sourcetype.clone(), i)).collect();
-        lock(&self.s).scans.insert(id, Scan { index: index.into(), dest: dest.into(), e, l, cutoff, a, b, plan });
+        lock(&self.s).scans.insert(id, Scan { index: index.into(), dest: dest.into(), e, l, cut, a, b, plan });
         Ok(out)
     }
 
@@ -244,13 +248,13 @@ impl App {
         let (s, plan) = self.pick(d)?;
         let e = d["e"].as_f64().map_or(s.e, |v| s.e.max(v as i64));
         let l = d["l"].as_f64().map_or(s.l, |v| s.l.min(v as i64));
-        scan::peek(&self.need()?.a, &s.index, e, l, &plan, &options(d)?, &s.dest, s.cutoff, d["text"].as_str().unwrap_or("").trim())
+        scan::peek(&self.need()?.a, &s.index, e, l, &plan, &options(d)?, &s.dest, s.cut, d["text"].as_str().unwrap_or("").trim())
     }
 
     fn preview(&self, d: &Value) -> Res<Value> {
         let (s, plan) = self.pick(d)?;
         let opt = options(d)?;
-        let r = engine::preview(&*self.need()?, &s.index, s.e, s.l, &plan, &opt, st(d, "test")?, s.cutoff)?;
+        let r = engine::preview(&*self.need()?, &s.index, s.e, s.l, &plan, &opt, st(d, "test")?, s.cut)?;
         let mut ses = lock(&self.s);
         for o in r["results"].as_array().into_iter().flatten() {
             let ok = o["found"] == o["sent"] && o["receiver_missing"] == false;
@@ -278,9 +282,9 @@ impl App {
             return fail(format!("B에 인덱스 {}가 없습니다", s.dest));
         }
         if dest["existing"] != 0 && !yes("accept_existing") {
-            return fail(format!("B의 이 기간에 이미 {}건이 있습니다. 확인 표시를 해야 만들 수 있습니다", dest["existing"]));
+            return fail(format!("B의 같은 시각(_time) 범위에 이미 {}건이 있습니다. 확인 표시를 해야 만들 수 있습니다", dest["existing"]));
         }
-        let sl = engine::make_slices(&c.a, &s.index, s.e, s.l, &sts, s.cutoff, opt.max_events)?;
+        let sl = engine::make_slices(&c.a, &s.index, s.e, s.l, &sts, s.cut, opt.max_events)?;
         if sl.is_empty() {
             return fail("옮길 이벤트가 없습니다");
         }
@@ -292,7 +296,7 @@ impl App {
             return fail(format!("조사 때와 상태가 다릅니다(조사 {was}건, 지금 {is}건{who}). 인덱서가 모두 켜져 있는지 확인하고 다시 조사하세요"));
         }
         let id = format!("{}-{}", jiff::Zoned::now().strftime("%Y%m%d-%H%M%S"), random_hex(2));
-        let spec = Spec { index: s.index, dest: s.dest, e: s.e, l: s.l, cutoff: s.cutoff, sourcetypes: sts, options: opt, conn: c.key.clone(), servers_b: s.b };
+        let spec = Spec { index: s.index, dest: s.dest, e: s.e, l: s.l, cutoff: s.cut.to, ifrom: s.cut.from, sourcetypes: sts, options: opt, conn: c.key.clone(), servers_b: s.b };
         self.store.create(&id, &spec, &plan, &sl)?;
         Ok(json!({"id": id, "slices": sl.len()}))
     }

@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 target/
 dist/
+.env
+.tokens
+jobs.db*

@@ -1,6 +1,6 @@
 """클러스터 2개 시험. up.sh 뒤에 python3 test.py <단계>
 prep 준비 확인·계정 만들기 | basic 관리자+HEC 2대 | lb 토큰 로그인+로드밸런서+ACK | min 최소 권한
-kill-b 전송 중 B 인덱서 강제 종료 | kill-a 읽는 중 A 인덱서 강제 종료 | rest 나머지만 | final 전체 대조
+kill-b 전송 중 B 인덱서 강제 종료 | kill-a 읽는 중 A 인덱서 강제 종료 | rest 나머지만 | indextime 색인 시각 기준 | final 전체 대조
 """
 import os
 import socket
@@ -77,8 +77,8 @@ def app(a=ADMIN, b=ADMIN, hec=",".join(HECS), token=ENV["HEC_TOKEN"]):
     return x
 
 
-def make(x, e, l, **opt):
-    r = x.scan({"index": "rep_main", "dest": "rep_main", "e": e, "l": l})
+def make(x, e, l, by="time", **opt):
+    r = x.scan({"index": "rep_main", "dest": "rep_main", "e": e, "l": l, "by": by})
     print("  조사", r["servers"], r["warnings"], r["dest"], [(s["sourcetype"], s["count"], len(s["fields"]), s["doubled"]) for s in r["sourcetypes"]])
     d = {"scan": r["scan"], "sourcetypes": [s["sourcetype"] for s in r["sourcetypes"]], "test": "rep_test",
          "options": {"settle": 10, "verify_timeout": 90, "max_events": 8000, **opt}, "accept_existing": True, "accept_diff": True}
@@ -187,6 +187,22 @@ elif step == "rest":  # 전체 기간을 다시: 이미 옮긴 것은 건너뛰�
     x.start({"id": jid})
     assert wait(x, jid)["status"] == "done"
     fields(x, jid)
+elif step == "indextime":  # _time이 여러 해 전인 이벤트를 새로 넣고, 그때 색인된 것만 옮긴다. 그다음 앞서 색인된 것을 옮긴다
+    t1 = int(time.time())
+    a.rows("| makeresults count=200 | streamstats count as n | eval _time=%d-n*864000, user=\"늦게\".n | table _time n user | collect index=rep_main" % T0)
+    for _ in range(30):
+        r = a.rows("| tstats count where index=rep_main earliest=0 latest=2147483647 _index_earliest=%d" % t1)
+        if r and int(r[0]["count"]) >= 200:
+            break
+        time.sleep(1)
+    x = app()
+    for e, l, n in ((t1, int(time.time()) + 1, 200), (T0, t1, None)):
+        jid = make(x, e, l, "index", max_events=50000)
+        x.start({"id": jid})
+        j = wait(x, jid)
+        assert j["status"] == "done" and (n is None or sum(v["sent"] for v in j["slices"]) == n)
+        if n:
+            fields(x, jid)
 elif step == "final":
     w = "index=rep_main"
     print("  A", a.rows("| tstats count where %s by sourcetype" % w))

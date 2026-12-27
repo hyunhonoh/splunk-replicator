@@ -51,10 +51,29 @@ pub fn one(rows: &[Row]) -> i64 {
     rows.first().map_or(0, |r| int(r, "count"))
 }
 
-pub fn filter(index: &str, e: i64, l: i64, sts: &[String], cutoff: Option<i64>) -> Res<String> {
+/// A에서 읽을 색인 시각(_indextime) 범위. from은 포함, to는 제외. from이 0이면 이벤트 시각만으로 고른 작업이다.
+#[derive(Clone, Copy)]
+pub struct Cut {
+    pub from: i64,
+    pub to: i64,
+}
+
+/// Splunk는 이보다 큰 latest를 오류 없이 0건으로 답한다.
+const FAR: i64 = i32::MAX as i64;
+
+/// 색인 시각으로 고른 이벤트들의 _time 범위. 없으면 None.
+pub fn time_range(a: &Splunk, index: &str, cut: Cut) -> Res<Option<(i64, i64)>> {
+    let r = a.rows(&format!("| tstats count min(_time) as first max(_time) as last where {}", filter(index, 0, FAR, &[], Some(cut))?))?;
+    Ok(r.first().filter(|r| int(r, "count") > 0).map(|r| (num(r, "first").floor() as i64, num(r, "last").floor() as i64 + 1)))
+}
+
+pub fn filter(index: &str, e: i64, l: i64, sts: &[String], cut: Option<Cut>) -> Res<String> {
     let mut s = format!("index={} earliest={e} latest={l}", q(check_index(index)?));
-    if let Some(c) = cutoff {
-        s += &format!(" _index_latest={c}");
+    if let Some(c) = cut {
+        if c.from > 0 {
+            s += &format!(" _index_earliest={}", c.from);
+        }
+        s += &format!(" _index_latest={}", c.to);
     }
     if !sts.is_empty() {
         s += &format!(" ({})", sts.iter().map(|t| format!("sourcetype={}", q(t))).collect::<Vec<_>>().join(" OR "));
@@ -89,8 +108,8 @@ pub fn count_fields(s: &Splunk, fields: &[String], w: &str) -> Res<Vec<i64>> {
 }
 
 /// 기간 안의 sourcetype과 각각의 인덱싱 필드를 찾는다.
-pub fn scan(a: &Splunk, index: &str, e: i64, l: i64, cutoff: i64) -> Res<(Vec<Item>, Vec<String>)> {
-    let cut = Some(cutoff);
+pub fn scan(a: &Splunk, index: &str, e: i64, l: i64, cut: Cut) -> Res<(Vec<Item>, Vec<String>)> {
+    let cut = Some(cut);
     let mut warns = Vec::new();
     let mut sts = a.rows(&format!("| tstats count min(_time) as first max(_time) as last where {} by sourcetype", filter(index, e, l, &[], cut)?))?;
     let mut walk = BTreeSet::new();
@@ -147,17 +166,17 @@ pub fn scan(a: &Splunk, index: &str, e: i64, l: i64, cutoff: i64) -> Res<(Vec<It
 
 /// 보낼 이벤트를 최근 것부터 200건, B에 저장될 모습으로 돌려준다. A에서 읽기만 한다.
 #[allow(clippy::too_many_arguments)]
-pub fn peek(a: &Splunk, index: &str, e: i64, l: i64, plan: &Plan, opt: &Opt, dest: &str, cutoff: i64, find: &str) -> Res<Value> {
+pub fn peek(a: &Splunk, index: &str, e: i64, l: i64, plan: &Plan, opt: &Opt, dest: &str, cut: Cut, find: &str) -> Res<Value> {
     let sts: Vec<String> = plan.keys().cloned().collect();
     let span = SPANS.into_iter().find(|s| (l - e) as f64 / *s as f64 <= 80.0).unwrap_or(SPANS[14]);
     let mut line = Vec::new();
     if find.is_empty() {
-        let w = filter(index, e, l, &sts, Some(cutoff))?;
+        let w = filter(index, e, l, &sts, Some(cut))?;
         line = a.rows(&format!("| tstats count where {w} by _time span={span}s | eval t=_time"))?;
     }
     let tail = format!("{} | head 200", if find.is_empty() { String::new() } else { format!(" {}", q(find)) });
     let mut out = Vec::new();
-    a.search(&export_spl(index, e, l, plan, cutoff, &tail)?, None, &mut |ev| {
+    a.search(&export_spl(index, e, l, plan, cut, &tail)?, None, &mut |ev| {
         let made = envelope(&ev, plan, opt, dest, index, "작업 번호")?;
         let blank = made.is_none();
         let mut f = made.map_or(Value::Null, |mut m| m.event["fields"].take());
@@ -187,12 +206,12 @@ pub fn dest_status(b: &Splunk, index: &str, e: i64, l: i64, sts: &[String]) -> R
     Ok(json!({"exists": exists, "existing": existing, "retention": keep}))
 }
 
-pub fn export_spl(index: &str, e: i64, l: i64, plan: &Plan, cutoff: i64, tail: &str) -> Res<String> {
+pub fn export_spl(index: &str, e: i64, l: i64, plan: &Plan, cut: Cut, tail: &str) -> Res<String> {
     let sts: Vec<String> = plan.keys().cloned().collect();
     let names: BTreeSet<&String> = plan.values().flat_map(|p| p.fields.keys()).collect();
     let mut f: Vec<String> = ["_time", "_raw", "_bkt", "_cd", "_sourcetype", "rep_t", "host", "source", "sourcetype"].map(String::from).into();
     f.extend(names.into_iter().map(|n| q(n)));
-    Ok(format!("search {}{tail} | eval rep_t=_time | fields {}", filter(index, e, l, &sts, Some(cutoff))?, f.join(", ")))
+    Ok(format!("search {}{tail} | eval rep_t=_time | fields {}", filter(index, e, l, &sts, Some(cut))?, f.join(", ")))
 }
 
 pub fn zone(name: &str) -> Res<jiff::tz::TimeZone> {
